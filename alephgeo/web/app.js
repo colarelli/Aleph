@@ -53,6 +53,7 @@ const icon = name => state.icons[name].replace("<svg ", '<svg class="icon" aria-
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const absolute = path => location.origin + path;
 const capturePath = (id, path = "") => `/api/captures/${encodeURIComponent(id)}${path}`;
+const filePath = (id, name) => capturePath(id, `/files/${name.split("/").map(encodeURIComponent).join("/")}`);
 
 const store = {
   get(key, fallback) {
@@ -1039,6 +1040,7 @@ async function openCapture(id) {
   }
   refresh(detail.stages, true);
   renderCapture();
+  if (first) for (const root of $$(".plugin")) root.open = pluginRunning(root) || !!detail.plugins[root.dataset.plugin].result;
   syncMap();
 }
 
@@ -1120,12 +1122,13 @@ function renderCapture() {
   $("#stop").disabled = !!job?.stopping;
   $("#stop").textContent = job?.stopping ? "Stopping…" : "Stop";
   $("#resume").hidden = live || c.state === "complete";
-  $("#resume").disabled = running("plan") || running("capture");
+  $("#resume").disabled = job?.state === "running";
   $("#folder").textContent = c.folder;
   $("#files").innerHTML = Object.entries(c.files).map(([name, bytes]) =>
     `<li><span>${esc(name)}</span><span class="value">${megabytes(bytes)}</span></li>`).join("")
     || `<li class="muted">No merged files yet.</li>`;
   renderLayers();
+  renderPlugins();
 }
 
 function renderLayers() {
@@ -1173,6 +1176,95 @@ function tileCount(mode) {
   return done >= stage.total ? plural(stage.total, "tile") : `${number(done)} / ${plural(stage.total, "tile")}`;
 }
 
+// Plugins
+
+function pluginField({name, type, label, help, unit, choices}) {
+  const input = choices.length ? `<span class="segmented">${choices.map(value => `<label><input type="radio" name="${name}"
+      value="${esc(value)}"><span>${esc(value)}</span></label>`).join("")}</span>`
+    : type === "bool" ? `<input type="checkbox" name="${name}">`
+    : `<span class="unit"><input type="${type === "str" ? "text" : "number"}" name="${name}" step="any"
+      style="padding-right: calc(${unit.length}ch + 9px)"><i>${esc(unit)}</i></span>`;
+  return `<label class="field" title="${esc(help)}"><span>${esc(label)}</span>${input}</label>`;
+}
+
+// Forms are built once and keep the last values used, like the capture settings.
+function buildPlugins() {
+  $("#plugins").hidden = !state.config.plugins.length;
+  $("#plugins").insertAdjacentHTML("beforeend", state.config.plugins.map(({name, title, help, options}) => `
+    <details class="plugin advanced" data-plugin="${name}">
+      <summary>${esc(title)}</summary>
+      <p class="detail">${esc(help)}</p>
+      <form novalidate autocomplete="off">${options.map(pluginField).join("")}<button class="wide">Run</button></form>
+      <div class="progress" hidden><div class="bar"><i></i></div><p class="progress-text"></p></div>
+      <p class="error" hidden></p>
+      <ul class="files"></ul>
+    </details>`).join(""));
+  for (const {name, options} of state.config.plugins) {
+    const form = $(`[data-plugin="${name}"] form`), values = store.get(`plugin:${name}`, {});
+    for (const option of options) {
+      const field = form.elements.namedItem(option.name), value = values[option.name] ?? option.default;
+      if (option.type === "bool") field.checked = value;
+      else field.value = value;  // Also checks the matching button of a group.
+    }
+    form.addEventListener("submit", runPlugin);
+  }
+}
+
+function readPlugin(name, form) {
+  return Object.fromEntries(state.config.plugins.find(plugin => plugin.name === name).options.map(({name, type}) => {
+    const field = form.elements.namedItem(name);
+    return [name, type === "bool" ? field.checked : type === "str" ? field.value : parseFloat(field.value)];
+  }));
+}
+
+const pluginRunning = root => running("plugin", state.capture.id) && state.job.plugin === root.dataset.plugin;
+
+function renderPlugins() {
+  const {job, capture} = state;
+  for (const root of $$(".plugin")) {
+    const name = root.dataset.plugin, {missing, result} = capture.plugins[name];
+    const live = pluginRunning(root), button = $("button", root);
+    button.textContent = !live ? "Run" : job.stopping ? "Stopping…" : "Stop";
+    button.disabled = live ? job.stopping : missing.length > 0 || job?.state === "running";
+    $(".progress", root).hidden = !live;
+    if (live) renderProgress($(".progress", root), job);
+    const failed = job?.state === "failed" && job.capture === capture.id && job.plugin === name;
+    showPluginError(root, missing.length ? `Needs ${missing.map(mode => NAMES[mode]).join(" and ")}, not saved in this capture.`
+      : failed ? job.error : "");
+    const facts = Object.entries(result?.facts ?? {}).map(([label, value]) =>
+      `<li><span>${esc(label)}</span><span class="value">${esc(value)}</span></li>`);
+    const files = Object.entries(result?.files ?? {}).map(([path, bytes]) =>
+      `<li><a href="${filePath(capture.id, path)}" title="${esc(path)}" target="_blank">${esc(path.split("/").at(-1))}</a>
+        <span class="value">${megabytes(bytes)}</span></li>`);
+    $(".files", root).innerHTML = [...facts, ...files].join("");
+  }
+}
+
+function showPluginError(root, text) {
+  $(".error", root).textContent = text;
+  $(".error", root).hidden = !text;
+}
+
+async function runPlugin(event) {
+  event.preventDefault();
+  const root = event.target.closest(".plugin"), name = root.dataset.plugin, {id, plugins} = state.capture;
+  try {
+    if (pluginRunning(root)) {
+      state.job = await api("/api/stop", {});
+    } else {
+      const values = readPlugin(name, event.target);
+      store.set(`plugin:${name}`, values);
+      state.job = await api(capturePath(id, `/plugins/${name}`), values);
+      state.watched = state.job.id;
+      plugins[name].result = null;
+      poll();
+    }
+    renderPlugins();
+  } catch (error) {
+    showPluginError(root, error.message);
+  }
+}
+
 // Photo viewer
 
 function showPhoto(index) {
@@ -1181,7 +1273,7 @@ function showPhoto(index) {
   state.selected = index;
   const p = photo.properties;
   const image = $("#viewer-image");
-  image.src = absolute(capturePath(state.capture.id, `/files/${p.filename.split("/").map(encodeURIComponent).join("/")}`));
+  image.src = absolute(filePath(state.capture.id, p.filename));
   image.classList.toggle("sphere", p.heading == null);
   const facts = [`#${p.sequence}`, p.side ?? "360°", p.heading != null ? `${Math.round(p.heading)}°` : null, p.imagery_date];
   $("#viewer-text").innerHTML = `<strong>${esc(p.path_name || "Unnamed road")}</strong><span>${esc(facts.filter(Boolean).join(", "))}</span>`;
@@ -1235,11 +1327,11 @@ async function poll() {
     }
   }
   if (state.view === "preview") renderPreview();
-  if (job?.kind === "capture" && state.capture?.id === job.capture && state.view === "capture") {
+  if (job?.capture && state.capture?.id === job.capture && state.view === "capture") {
     if (finished) {
       await openCapture(job.capture);
     } else {
-      refresh(job.stages);
+      if (job.stages) refresh(job.stages);
       renderCapture();
     }
   }
@@ -1468,6 +1560,7 @@ async function init() {
   $("#root").textContent = state.config.root;
   $("#root").title = state.config.root;
   for (const slot of $$("[data-icon]")) slot.outerHTML = icon(slot.dataset.icon);
+  buildPlugins();
   fillForm({...state.config.defaults, include: [], ...store.get("options", {})});
   // Sliders start hidden inside closed sources, so their level names are placed once shown.
   const resized = new ResizeObserver(entries => entries.forEach(entry => placeTag(entry.target)));
@@ -1497,7 +1590,7 @@ async function init() {
   state.job = await api("/api/job").catch(() => null);
   if (state.job?.kind === "plan" && state.job.state === "done") state.preview = await api("/api/preview").catch(() => null);
   if (running("plan") && !location.hash.startsWith("#/preview")) location.hash = "#/preview";
-  if (running("capture") && !location.hash.startsWith("#/capture")) location.hash = `#/capture/${encodeURIComponent(state.job.capture)}`;
+  if ((running("capture") || running("plugin")) && !location.hash.startsWith("#/capture")) location.hash = `#/capture/${encodeURIComponent(state.job.capture)}`;
   route();
   if (state.job?.state === "running") poll();
   if (!store.get("view", null) && state.view === "library") {

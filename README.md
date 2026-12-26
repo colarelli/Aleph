@@ -63,6 +63,10 @@ alephgeo satellite --place "Colosseum, Rome" --best-match -o captures
 
 See the [CLI docs](docs/cli.md) for examples and details.
 
+## Add plugins
+
+Plugins make something new out of a capture, such as a model to print in 3D. Install one in the same environment as Aleph and it becomes a command and a form in the dashboard. See the [plugin docs](docs/plugins.md) to use or write one.
+
 > [!CAUTION]  
 > Data licenses:
 > - **Street View, satellite imagery, 3D meshes**: © Google and its providers. Downloading them goes against Google's terms. Not affiliated with Google. You are responsible for how you use this tool and the data it downloads.

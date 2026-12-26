@@ -11,6 +11,7 @@ alephgeo COMMAND [OPTIONS]
 | [`satellite`](#satellite) | Download a satellite image of a point, rectangle, or tile |
 | [`capture`](#capture) | Download everything inside an area: Street View, satellite, OSM, terrain, 3D mesh |
 | [`dashboard`](#dashboard) | Draw, capture, and explore areas in the browser |
+| [Plugins](plugins.md) | Each installed plugin adds a command that makes files from a saved capture |
 
 Run `alephgeo COMMAND --help` for the full option list. See the [README](../README.md#install) to install.
 
@@ -189,7 +190,7 @@ aleph-20261025T101500Z-abc123/
 alephgeo dashboard -o captures
 ```
 
-Opens `http://127.0.0.1:8100` in your browser. Draw a rectangle or polygon, choose sources and settings, check the preview and estimate, and start the capture. Open any capture in `captures`, including ones made with `capture create`, to toggle layers, explore the mesh or terrain in 3D, or resume it. Quitting during a capture stops it so it can be resumed later.
+Opens `http://127.0.0.1:8100` in your browser. Draw a rectangle or polygon, choose sources and settings, check the preview and estimate, and start the capture. Open any capture in `captures`, including ones made with `capture create`, to toggle layers, explore the mesh or terrain in 3D, run [plugins](plugins.md), or resume it. Quitting during a capture stops it so it can be resumed later.
 
 | Option | Description |
 | --- | --- |
@@ -217,7 +218,7 @@ alephgeo satellite --at 41.8902 12.4922 -o captures --json > result.json
 alephgeo capture create --bbox 41.8895 12.4910 41.8910 12.4940 -o captures --yes --json
 ```
 
-On failure the object is `{"status": "error", "error": {"code": ..., "message": ...}}`. Codes include `invalid_arguments`, `place_not_found`, `ambiguous_place` (with `candidates`), `no_coverage`, `provider_unavailable`, `request_failed`, and `interrupted`. If files were already saved, `folder` points to them.
+On failure the object is `{"status": "error", "error": {"code": ..., "message": ...}}`. Codes include `invalid_arguments`, `place_not_found`, `ambiguous_place` (with `candidates`), `no_coverage`, `provider_unavailable`, `request_failed`, `plugin_failed`, and `interrupted`. If files were already saved, `folder` points to them.
 
 Exit codes: `0` success, `1` request failed, `2` invalid arguments, `130` interrupted.
 

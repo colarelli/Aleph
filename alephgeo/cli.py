@@ -4,7 +4,7 @@ import argparse
 import os
 from pathlib import Path
 
-from . import capture, places
+from . import capture, places, plugins
 from .common import DEFAULT_CACHE, WORKERS, RequestError
 
 
@@ -31,6 +31,8 @@ def parser():
     _satellite_command(commands)
     _capture_command(commands)
     _dashboard_command(commands)
+    for plugin in plugins.load().values():
+        _plugin_command(commands, plugin)
     return root
 
 
@@ -199,3 +201,19 @@ def _dashboard_command(commands):
     dashboard.add_argument("--port", type=int, default=8100, help="local port (default: %(default)s)")
     dashboard.add_argument("--no-browser", action="store_true", help="do not open a browser tab")
     _cache_options(dashboard)
+
+
+def _plugin_command(commands, plugin):
+    command = commands.add_parser(plugin.name, help=plugin.help, description=plugin.help)
+    command.add_argument("folder", type=Path, help="timestamped run directory containing manifest.json")
+    for item in plugin.describe():
+        flag, default, text = "--" + item["name"].replace("_", "-"), item["default"], item["help"].replace("%", "%%")
+        if item["type"] == "bool":
+            command.add_argument(flag, action=argparse.BooleanOptionalAction, default=default,
+                                 help=f"{text} (default: {'yes' if default else 'no'})")
+            continue
+        command.add_argument(flag, type=dict(int=int, float=float, str=str)[item["type"]], default=default,
+                             choices=item["choices"] or None, metavar=None if item["choices"] else item["type"].upper(),
+                             help=text if default == "" else f"{text} (default: %(default)s)")
+    _json_option(command)
+    command.set_defaults(plugin=plugin)

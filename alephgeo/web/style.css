@@ -182,7 +182,7 @@ button:disabled:hover { background: transparent; color: var(--ink); }
 .wide { width: 100%; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-input[type=number], input[type=search] {
+input[type=number], input[type=search], input[type=text] {
   width: 76px;
   padding: 4px 6px;
   border: 1px solid var(--line);
@@ -192,8 +192,8 @@ input[type=number], input[type=search] {
   font: 12px var(--mono);
   text-align: right;
 }
-input[type=number]:hover, input[type=search]:hover { border-color: var(--muted); }
-input[type=number]:focus, input[type=search]:focus { border-color: var(--ink); outline: none; }
+input[type=number]:hover, input[type=search]:hover, input[type=text]:hover { border-color: var(--muted); }
+input[type=number]:focus, input[type=search]:focus, input[type=text]:focus { border-color: var(--ink); outline: none; }
 input[type=number] { appearance: textfield; -moz-appearance: textfield; }
 input[type=number]::-webkit-inner-spin-button,
 input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
@@ -422,6 +422,12 @@ input[type=range]::-moz-range-thumb { width: 24px; height: 18px; border: 0; bord
 .toggle .value, .files .value { margin-left: auto; color: var(--muted); font: 11px var(--mono); }
 .files li { display: flex; gap: 10px; padding: 4px 0; font: 12px var(--mono); }
 .files + .root { margin-top: 10px; }
+
+/* Plugins */
+
+.plugin summary { padding: 4px 0; font-weight: 600; }
+.plugin form { display: grid; gap: 9px; margin: 12px 0; }
+.plugin .files a { overflow: hidden; text-overflow: ellipsis; }
 
 /* Map */
 

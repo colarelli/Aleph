@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import capture, layers, places
+from . import capture, layers, places, plugins
 from .common import CachedClient, Client, RequestError, contained, now
 from .geo import collection, coordinate, extent, feature, lines, vertices
 
@@ -27,13 +27,14 @@ class Busy(Exception):
 
 
 class Job:
-    """One planning or capture task at a time, polled by the browser."""
+    """One planning, capture, or plugin task at a time, polled by the browser."""
 
     count = 0
 
-    def __init__(self, kind, work, folder=None, run=None):
+    def __init__(self, kind, work, folder=None, run=None, plugin=None):
         Job.count += 1
         self.id, self.kind, self.folder, self.run = Job.count, kind, folder, run
+        self.plugin = plugin
         self.state, self.error, self.preview = "running", None, None
         self.phase, self.done, self.total, self.unit = "Starting", 0, None, None
         self.stop = threading.Event()
@@ -46,7 +47,7 @@ class Job:
 
     def progress(self, phase, done=0, total=None, unit=None):
         # Captures only stop between requests, so their partial exports can still finish.
-        if self.kind == "plan":
+        if self.kind != "capture":
             self.check()
         self.phase, self.done, self.total, self.unit = phase, done, total, unit
 
@@ -148,11 +149,11 @@ class Dashboard:
 
     # Jobs
 
-    def start(self, kind, work, folder=None, run=None):
+    def start(self, kind, work, folder=None, run=None, plugin=None):
         with self.lock:
             if self.job and self.job.state == "running":
                 raise Busy("Another task is running. Stop it first.")
-            self.job = Job(kind, work, folder, run)
+            self.job = Job(kind, work, folder, run, plugin)
             return self.job_state()
 
     def client(self, job, delay):
@@ -191,6 +192,14 @@ class Dashboard:
 
         return self.start("capture", work, folder, run)
 
+    def plugin(self, identity, name, body):
+        plugin = plugins.load().get(name)
+        if plugin is None:
+            raise FileNotFoundError(f"The {name} plugin is not installed.")
+        folder = self.folder(identity)
+        make = plugin.prepare(folder, body)
+        return self.start("plugin", lambda job: make(job.progress), folder, plugin=name)
+
     def stop(self):
         if self.job and self.job.state == "running":
             self.job.stop.set()
@@ -202,6 +211,8 @@ class Dashboard:
             return None
         state = dict(id=job.id, kind=job.kind, state=job.state, phase=job.phase, done=job.done, total=job.total,
                      unit=job.unit, error=job.error, stopping=job.stop.is_set())
+        if job.kind == "plugin":
+            state.update(capture=job.folder.name, plugin=job.plugin)
         if job.kind == "capture":
             state["capture"] = job.folder.name
             state["seconds"] = capture.estimate(job.run)["seconds"]
@@ -253,7 +264,9 @@ class Dashboard:
     def detail(self, identity):
         folder, run, live = self.load(identity)
         files = {name: (folder / name).stat().st_size for name in OUTPUTS if (folder / name).is_file()}
-        return dict(summary(identity, run, live), folder=str(folder), files=files)
+        made = {name: dict(missing=plugin.missing(folder), result=plugin.saved(folder))
+                for name, plugin in plugins.load().items()}
+        return dict(summary(identity, run, live), folder=str(folder), files=files, plugins=made)
 
     def photos(self, identity, after):
         try:
@@ -295,7 +308,8 @@ class Dashboard:
         target = contained(self.folder(identity), "/".join(path))
         if not target.is_file():
             raise FileNotFoundError("File not found.")
-        return target.read_bytes(), mimetypes.guess_type(target.name)[0] or "application/octet-stream", 86400
+        age = 0 if path[0] in plugins.load() else 86400  # A plugin run again reuses its file names.
+        return target.read_bytes(), mimetypes.guess_type(target.name)[0] or "application/octet-stream", age
 
     # Routes
 
@@ -308,7 +322,9 @@ class Dashboard:
             case "GET", ["api", "icons"]:
                 return {path.stem: path.read_text() for path in (WEB / "icons").glob("*.svg")}
             case "GET", ["api", "config"]:
-                return dict(root=str(self.root), defaults=capture.DEFAULT_OPTIONS)
+                return dict(root=str(self.root), defaults=capture.DEFAULT_OPTIONS, plugins=[
+                    dict(name=plugin.name, title=plugin.title, help=plugin.help, options=plugin.describe())
+                    for plugin in plugins.load().values()])
             case "GET", ["api", "job"]:
                 return self.job_state()
             case "GET", ["api", "preview"]:
@@ -356,6 +372,8 @@ class Dashboard:
                 return self.stop()
             case "POST", ["api", "captures", identity, "resume"]:
                 return self.resume(identity)
+            case "POST", ["api", "captures", identity, "plugins", name]:
+                return self.plugin(identity, name, body)
         raise FileNotFoundError("Not found.")
 
 

@@ -154,6 +154,8 @@ def error_details(details):
 def emit(result, as_json):
     if as_json:
         print(json.dumps(result, ensure_ascii=False, allow_nan=False))
+    elif "facts" in result:
+        print("\n".join([*(f"{label}: {value}" for label, value in result["facts"].items()), *result["files"]]))
     elif result.get("folder"):
         if place := result.get("place"):
             print(f"Selected: {place['label']} ({place['id']})")
@@ -180,7 +182,7 @@ def emit(result, as_json):
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     as_json = "--json" in argv
-    folder = None
+    folder = plugin = None
     try:
         command = parser()
         if not argv:
@@ -192,6 +194,13 @@ def main(argv=None):
 
             return dashboard.serve(args.output, args.port, cache_dir=args.cache_dir, refresh=args.refresh,
                                    open_browser=not args.no_browser)
+        if plugin := getattr(args, "plugin", None):
+            make = plugin.prepare(args.folder.expanduser().resolve(),
+                                  {item["name"]: getattr(args, item["name"]) for item in plugin.describe()})
+            with Progress() as progress:
+                result = make(progress)
+            emit(result, as_json)
+            return 0
         if args.command != "capture":
             with Progress() as progress:
                 result = query(args, progress)
@@ -248,7 +257,8 @@ def main(argv=None):
         emit(result, as_json)
         return 0
     except KeyboardInterrupt:
-        hint = f" Resume with: alephgeo capture resume '{folder}'" if folder else " Planning can be started again."
+        hint = (f" Resume with: alephgeo capture resume '{folder}'" if folder else "" if plugin
+                else " Planning can be started again.")
         print("Stopped." + hint, file=sys.stderr)
         if as_json:
             emit(dict(status="error", error=dict(code="interrupted", message="Stopped."),
