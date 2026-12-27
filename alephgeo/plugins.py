@@ -4,6 +4,7 @@ A package offers one through an entry point in the "alephgeo.plugins" group; see
 """
 
 import json
+import os
 import re
 import sys
 import traceback
@@ -24,9 +25,9 @@ RESERVED = {"resolve", "capture", "dashboard", *capture.SOURCES}
 RESERVED_OPTIONS = {"help", "json", "folder", "command", "plugin"}
 
 
-def option(default, help, *, label=None, unit="", choices=()):
-    """A field of a plugin's options; label and unit are shown in the dashboard."""
-    return field(default=default, metadata=dict(help=help, label=label, unit=unit, choices=choices))
+def option(default, help, *, label=None, unit="", choices=(), group=""):
+    """A field of a plugin's options; label and unit are shown in the dashboard, group is a heading."""
+    return field(default=default, metadata=dict(help=help, label=label, unit=unit, choices=choices, group=group))
 
 
 @dataclass
@@ -36,7 +37,10 @@ class NoOptions:
 
 @dataclass
 class Result:
-    """What a run made: its files, the most useful first, and short facts to show with them."""
+    """What a run made: its files, the most useful first, and short facts to show with them.
+
+    If the first file is an HTML page, the dashboard shows it in place of the map.
+    """
 
     files: list
     facts: dict = field(default_factory=dict)
@@ -71,7 +75,8 @@ class Plugin:
         types = get_type_hints(self.options)
         return [dict(name=f.name, type=types[f.name].__name__, default=f.default, help=f.metadata.get("help") or "",
                      label=f.metadata.get("label") or f.name.replace("_", " ").capitalize(),
-                     unit=f.metadata.get("unit") or "", choices=list(f.metadata.get("choices") or ()))
+                     unit=f.metadata.get("unit") or "", choices=list(f.metadata.get("choices") or ()),
+                     group=f.metadata.get("group") or "")
                 for f in fields(self.options)]
 
     def missing(self, folder):
@@ -94,8 +99,6 @@ class Plugin:
         """Run the plugin and list what it made in result.json, inside its folder."""
         output = folder / self.name
         output.mkdir(exist_ok=True)
-        # This run may overwrite the files of the previous result.
-        (output / "result.json").unlink(missing_ok=True)
         try:
             result = self.run(folder, output, options, progress)
             files = [Path(file).resolve().relative_to(output.resolve()).as_posix() for file in result.files]
@@ -110,19 +113,24 @@ class Plugin:
                     files=[str(output / file) for file in files])
 
     def saved(self, folder):
-        """The last result, with the size of each file by its name in the capture, or None."""
+        """The last result: facts, size of each file by its name in the capture, and the folder they share; or None."""
         output = folder / self.name
         try:
             record = json.loads((output / "result.json").read_text(encoding="utf-8"))
-            sizes = {f"{self.name}/{file}": (output / file).stat().st_size for file in record["files"]}
-            return dict(facts=record["facts"], files=sizes, finished_at=record["finished_at"])
+            recorded = (output / "result.json").stat().st_mtime_ns
+            files = {output / file: (output / file).stat() for file in record["files"]}
+            if any(stat.st_mtime_ns > recorded for stat in files.values()):
+                return None  # A later run changed them and did not finish.
+            return dict(facts=record["facts"], finished_at=record["finished_at"],
+                        files={file.relative_to(folder).as_posix(): stat.st_size for file, stat in files.items()},
+                        folder=os.path.commonpath([file.parent for file in files] or [output]))
         except (OSError, ValueError, KeyError, TypeError):
-            return None  # Never run, stopped halfway, or its files were deleted.
+            return None  # Never run, or its files were deleted.
 
 
 def convert(item, value):
     """Check an option value from the command line or JSON."""
-    name, kind, choices = item["name"], item["type"], item["choices"]
+    name, kind, choices = item["label"], item["type"], item["choices"]
     if kind in ("int", "float"):
         value = number(value, name, whole=kind == "int")
         value = float(value) if kind == "float" else value

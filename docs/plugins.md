@@ -11,7 +11,7 @@ python -m pip install ./aleph-tags
 alephgeo tags captures/aleph-20261025T101500Z-abc123 --tag shop
 ```
 
-`alephgeo --help` lists the installed plugins, and `alephgeo NAME --help` their options. In the dashboard, open a capture and look under **Plugins**.
+`alephgeo --help` lists the installed plugins, and `alephgeo NAME --help` their options. In the dashboard, open a capture and choose one under **Plugins** to set its options, run it, and see what it made.
 
 Each plugin writes in its own folder inside the capture. `result.json` in that folder lists the options, facts, and files of the last finished run.
 
@@ -75,7 +75,9 @@ The name of the entry point is the command and the output folder. Use lowercase 
 | `options` | The chosen values, as an instance of the options dataclass |
 | `progress(phase, done=0, total=None)` | Shows how far the work is. Stopping a run raises from it, so call it often |
 
-It returns `Result(files, facts)`: the files it made, the most useful first, and optional short facts to show with them.
+It returns `Result(files, facts)`: the files it made, the most useful first, and optional short facts to show with them. If the first file is an HTML page, the dashboard shows it in place of the map.
+
+If a run fails or is stopped, the dashboard keeps the previous result, unless the run already changed some of its files.
 
 Raise `ValueError` to tell the user why the work cannot be done. An unexpected error is reported as a bug, with its traceback in the terminal.
 
@@ -87,6 +89,7 @@ Each field of the dataclass is a `bool`, `int`, `float`, or `str` made with `opt
 | --- | --- |
 | `label`, `unit` | Texts for the dashboard (default: the field name, no unit) |
 | `choices` | The only values allowed |
+| `group` | Heading to put the option under. In the dashboard, a group whose name starts with `Advanced` starts closed |
 
 To check values further, raise `ValueError` in `__post_init__`.
 

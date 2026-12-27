@@ -214,6 +214,7 @@
         </div>
         <div id="plugins" class="block" hidden>
           <h2 class="label">Plugins</h2>
+          <ul id="plugin-list" class="plugins"></ul>
         </div>
         <div class="block">
           <h2 class="label">Files</h2>
@@ -224,6 +225,17 @@
       <footer class="actions">
         <button id="stop" type="button" class="wide" hidden>Stop</button>
         <button id="resume" type="button" class="primary wide" hidden>Resume capture</button>
+      </footer>
+    </section>
+
+    <!-- One plugin on the open capture: its options here, what it made in the stage -->
+    <section id="plugin" class="view" hidden>
+      <form id="plugin-form" class="scroll" novalidate autocomplete="off"></form>
+      <footer class="actions">
+        <p id="plugin-error" class="error" hidden></p>
+        <div id="plugin-progress" class="progress" hidden><div class="bar"><i></i></div><p class="progress-text"></p></div>
+        <button id="run" type="submit" form="plugin-form" class="accent wide">Run</button>
+        <button id="plugin-stop" type="button" class="wide" hidden>Stop</button>
       </footer>
     </section>
   </aside>
@@ -259,6 +271,8 @@
         </div>
       </figcaption>
     </figure>
+    <iframe id="page" title="Result of the plugin" hidden></iframe>
+    <section id="result" class="result" aria-label="Result of the plugin" hidden></section>
   </main>
 </body>
 </html>

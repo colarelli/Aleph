@@ -206,14 +206,18 @@ def _dashboard_command(commands):
 def _plugin_command(commands, plugin):
     command = commands.add_parser(plugin.name, help=plugin.help, description=plugin.help)
     command.add_argument("folder", type=Path, help="timestamped run directory containing manifest.json")
+    groups = {"": command}
     for item in plugin.describe():
+        if item["group"] not in groups:
+            groups[item["group"]] = command.add_argument_group(item["group"])
+        group = groups[item["group"]]
         flag, default, text = "--" + item["name"].replace("_", "-"), item["default"], item["help"].replace("%", "%%")
         if item["type"] == "bool":
-            command.add_argument(flag, action=argparse.BooleanOptionalAction, default=default,
-                                 help=f"{text} (default: {'yes' if default else 'no'})")
+            group.add_argument(flag, action=argparse.BooleanOptionalAction, default=default,
+                               help=f"{text} (default: {'yes' if default else 'no'})")
             continue
-        command.add_argument(flag, type=dict(int=int, float=float, str=str)[item["type"]], default=default,
-                             choices=item["choices"] or None, metavar=None if item["choices"] else item["type"].upper(),
-                             help=text if default == "" else f"{text} (default: %(default)s)")
+        group.add_argument(flag, type=dict(int=int, float=float, str=str)[item["type"]], default=default,
+                           choices=item["choices"] or None, metavar=None if item["choices"] else item["type"].upper(),
+                           help=text if default == "" else f"{text} (default: %(default)s)")
     _json_option(command)
     command.set_defaults(plugin=plugin)

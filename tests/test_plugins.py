@@ -1,6 +1,7 @@
 """Run plugins as commands and dashboard tasks, with only the installed packages replaced."""
 
 import json
+import os
 import threading
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -25,7 +26,7 @@ started = threading.Event()
 class Options:
     scale: float = option(2, "scale of the copy, in %", unit="%")
     mode: str = option("copy", "what to do", choices=("copy", "wait", "break"))
-    loud: bool = option(False, "write in capitals")
+    loud: bool = option(False, "write in capitals", group="Style")
 
 
 def work(folder, output, options, progress):
@@ -78,12 +79,16 @@ class PluginTests(unittest.TestCase):
         self.assertEqual((code, result["error"]["code"]), (2, "invalid_arguments"))
         self.assertFalse((self.folder / "copy").exists())
 
-    def test_failed_run_drops_the_previous_result_and_shows_the_bug(self):
+    def test_failed_run_shows_the_bug_and_keeps_the_previous_result_until_its_files_change(self):
         self.command()
         code, result = self.command("--mode", "break")
         self.assertEqual((code, result["error"]["code"]), (1, "plugin_failed"))
         self.assertIn("Traceback", self.errors.getvalue())
-        self.assertIsNone(replace(plugin, name="copy").saved(self.folder))
+        saved = replace(plugin, name="copy").saved
+        self.assertEqual(saved(self.folder)["facts"], {"Scale": 2})
+        later = (self.folder / "copy" / "result.json").stat().st_mtime + 1
+        os.utime(self.folder / "copy" / "copy.txt", (later, later))
+        self.assertIsNone(saved(self.folder))
 
     def test_unusable_plugins_are_left_out(self):
         with (installed(gone="missing", text="not_a_plugin", capture="plugin", copy="plugin"),
