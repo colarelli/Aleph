@@ -35,7 +35,7 @@ REQUEST_WORKERS = dict(sphere_tile="streetview_workers", satellite_tile="satelli
 SPHERE_TILES = (1, 2, 8, 32, 128, 512)
 OSM_EXPORT_SECONDS = 10
 # The phase that builds the files of a source, and its seconds for each saved tile or node.
-BUILDS = dict(satellite=("Building satellite.tif", 0.06), mesh=("Building mesh.glb", 0.015))
+BUILDS = dict(satellite=("Building satellite.tif", 0.06), mesh=("Building mesh.glb", 0.0015))
 
 OSM_NOTES = {
     "map": "OSM XML from Geofabrik with original tags and topology; coordinates are WGS84. Contributor names, IDs and changeset IDs are omitted by Geofabrik.",

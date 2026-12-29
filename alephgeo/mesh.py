@@ -12,10 +12,12 @@ import math
 import shutil
 import struct
 import tempfile
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from .common import atomic_path, fetch
+from .common import WORKERS, atomic_path, fetch
 from .geo import extent, near, within
 from .pbf import fields, varints
 
@@ -292,6 +294,18 @@ def crop(polygon, axes, radius):
     return inside
 
 
+def read_ahead(files):
+    """Yield the contents of files in order, reading several at a time: antivirus checks can delay each first read."""
+    pending = deque()
+    with ThreadPoolExecutor(WORKERS) as pool:
+        for file in files:
+            pending.append(pool.submit(file.read_bytes))
+            if len(pending) > 2 * WORKERS:
+                yield pending.popleft().result()
+        while pending:
+            yield pending.popleft().result()
+
+
 def export(path, folder, stage, polygon, progress):
     """Join saved nodes into one glTF binary in a local east/north/up frame around the center.
 
@@ -306,7 +320,8 @@ def export(path, folder, stage, polygon, progress):
     inside = crop(polygon, axes, radius)
     # Keep parent octants whose child was unavailable, so gaps stay covered.
     missing = {node[0] for node, result in zip(nodes, results) if result.get("status") == "skipped"}
-    saved = [(node, result["filename"]) for node, result in zip(nodes, results) if "filename" in result]
+    saved = [node for node, result in zip(nodes, results) if "filename" in result]
+    files = [folder / result["filename"] for result in results if "filename" in result]
     gltf = dict(
         asset=dict(version="2.0", generator="Aleph", copyright="© Google"),
         scene=0, scenes=[dict(nodes=[])], nodes=[], meshes=[], materials=[], textures=[], images=[],
@@ -327,9 +342,8 @@ def export(path, folder, stage, polygon, progress):
 
         # Nodes are sorted by path, so each block's nodes are consecutive.
         key = None
-        for done, (node, filename) in enumerate(saved, 1):
+        for done, (node, data) in enumerate(zip(saved, read_ahead(files)), 1):
             mask = node[3] & ~sum(1 << k for k in range(8) if f"{node[0]}{k}" in missing)
-            data = (folder / filename).read_bytes()
             for part, (positions, texcoords, indices, jpeg) in enumerate(decode(data, mask, axes, radius, inside)):
                 i, k = len(gltf["materials"]), len(gltf["accessors"])
                 name = node[0] if not part else f"{node[0]}-{part}"
