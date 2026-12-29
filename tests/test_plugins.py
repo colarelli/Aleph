@@ -106,7 +106,7 @@ class PluginTests(unittest.TestCase):
             app.stop()
             app.job.thread.join(10)
             self.assertEqual(app.job_state()["state"], "stopped")
-            self.assertEqual(app.detail("aleph-test")["plugins"], {"copy": dict(missing=[], result=None)})
+            self.assertEqual(app.detail("aleph-test")["plugins"], {"copy": dict(missing=[], result=None, seconds=0)})
 
 
 if __name__ == "__main__":

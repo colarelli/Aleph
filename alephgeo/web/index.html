@@ -174,16 +174,13 @@
           <button id="preview-back" type="button" class="back">← Settings</button>
           <h1>Preview</h1>
         </div>
-        <div id="planning" class="block" hidden>
-          <p class="label">Planning</p>
-          <div class="progress"><div class="bar"><i></i></div><p class="progress-text"></p></div>
-        </div>
+        <div id="planning" class="block progress" hidden></div>
         <div id="plan" hidden>
           <ul id="plan-stages" class="stages"></ul>
           <div class="block total">
             <p class="label">Estimated time</p>
             <p id="plan-time" class="big"></p>
-            <p class="detail">Excludes the first download of a regional OSM file and building the final files.</p>
+            <p class="detail">Excludes the first download of a regional OSM file.</p>
           </div>
         </div>
         <p id="plan-error" class="error" hidden></p>
@@ -202,11 +199,7 @@
           <h1 id="capture-title"></h1>
           <p id="capture-meta" class="meta"></p>
         </div>
-        <div id="progress" class="block" hidden>
-          <p class="label">Capturing</p>
-          <ul id="progress-stages" class="stages compact"></ul>
-          <div id="phase" class="progress"><div class="bar"><i></i></div><p class="progress-text"></p></div>
-        </div>
+        <div id="progress" class="block progress" hidden></div>
         <p id="capture-error" class="error" hidden></p>
         <div class="block">
           <h2 class="label">Layers</h2>
@@ -233,7 +226,12 @@
       <form id="plugin-form" class="scroll" novalidate autocomplete="off"></form>
       <footer class="actions">
         <p id="plugin-error" class="error" hidden></p>
-        <div id="plugin-progress" class="progress" hidden><div class="bar"><i></i></div><p class="progress-text"></p></div>
+        <div id="plugin-progress" class="progress" hidden></div>
+        <div id="plugin-time" hidden>
+          <p class="label">Estimated time</p>
+          <p class="big"></p>
+          <p class="detail"></p>
+        </div>
         <button id="run" type="submit" form="plugin-form" class="accent wide">Run</button>
         <button id="plugin-stop" type="button" class="wide" hidden>Stop</button>
       </footer>

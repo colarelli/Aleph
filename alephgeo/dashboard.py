@@ -4,6 +4,7 @@ import json
 import mimetypes
 import sys
 import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -27,16 +28,22 @@ class Busy(Exception):
 
 
 class Job:
-    """One planning, capture, or plugin task at a time, polled by the browser."""
+    """One planning, capture, or plugin task at a time, polled by the browser.
+
+    phases tells the seconds that each known part of the work may take, by its name in progress, in order.
+    """
 
     count = 0
 
-    def __init__(self, kind, work, folder=None, run=None, plugin=None):
+    def __init__(self, kind, work, folder=None, run=None, plugin=None, phases=None):
         Job.count += 1
         self.id, self.kind, self.folder, self.run = Job.count, kind, folder, run
         self.plugin = plugin
         self.state, self.error, self.preview = "running", None, None
         self.phase, self.done, self.total, self.unit = "Starting", 0, None, None
+        self.phases, self.entered = phases or {}, []  # When each known phase began.
+        self.started = self.since = time.monotonic()  # When the work began, and what it is doing now.
+        self.first, self.share = 0, 0
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self.work, args=(work,), daemon=True)
         self.thread.start()
@@ -49,7 +56,37 @@ class Job:
         # Captures only stop between requests, so their partial exports can still finish.
         if self.kind != "capture":
             self.check()
+        if phase != self.phase:
+            self.since, self.first = time.monotonic(), done
+            if phase in self.phases:
+                self.entered.append((self.since, phase))
         self.phase, self.done, self.total, self.unit = phase, done, total, unit
+
+    def times(self):
+        """Seconds so far and, if the phases are known, those of each one, about how many are left, and the share done."""
+        time_now, phase, done, total, first = time.monotonic(), self.phase, self.done, self.total, self.first
+        elapsed = time_now - self.started
+        if not self.entered:
+            return dict(seconds=round(elapsed), phases=[], current=0, left=None, share=None)
+        spent, marks = dict.fromkeys(self.phases, 0), [*self.entered, (time_now, None)]
+        for (start, name), (end, _) in zip(marks, marks[1:]):
+            spent[name] += end - start
+        names, here = list(self.phases), time_now - marks[-2][0]
+        current = names.index(marks[-2][1])
+        # A computer faster or slower than the author's changes all the phases of a plugin alike, but not the sources of a capture.
+        past = [name for name in names[:current] if spent[name]] if self.kind == "plugin" else []
+        pace = (10 + sum(spent[name] for name in past)) / (10 + sum(self.phases[name] for name in past))
+        rest = pace * self.phases[names[current]]
+        part = (done - first) / (total - first) if total and total > first else 0
+        pending = (time_now - self.since) * (1 - part) / part if part > 0 else 0  # At the speed kept so far.
+        if part > 0 and phase == names[current]:
+            rest = (10 * rest * (1 - part) + here * pending) / (10 + here)  # The more it has worked, the more its speed counts.
+        else:
+            rest = max(rest - here, pending)
+        left = rest + pace * sum(self.phases[name] for name in names[current + 1:])
+        self.share = max(self.share, elapsed / (elapsed + left)) if left else self.share
+        return dict(seconds=round(elapsed), phases=[dict(name=name, seconds=round(spent[name])) for name in names],
+                    current=current, left=round(left), share=self.share)
 
     def work(self, work):
         try:
@@ -125,7 +162,7 @@ def summary(identity, run, live):
     # Polygons go to the browser in GeoJSON order, [lon, lat].
     return dict(id=identity, bounds=extent(run["polygon"]), polygon=[point[::-1] for point in run["polygon"]],
                 started_at=run["started_at"],
-                finished_at=run.get("finished_at"),
+                finished_at=run.get("finished_at"), seconds=run.get("seconds"),
                 state=state, error=run.get("error"), options=run["options"], stages=stages)
 
 
@@ -149,11 +186,11 @@ class Dashboard:
 
     # Jobs
 
-    def start(self, kind, work, folder=None, run=None, plugin=None):
+    def start(self, kind, work, folder=None, **details):
         with self.lock:
             if self.job and self.job.state == "running":
                 raise Busy("Another task is running. Stop it first.")
-            self.job = Job(kind, work, folder, run, plugin)
+            self.job = Job(kind, work, folder, **details)
             return self.job_state()
 
     def client(self, job, delay):
@@ -190,7 +227,7 @@ class Dashboard:
         def work(job):
             capture.download(run, folder, self.client(job, run["options"]["delay"]), job.progress)
 
-        return self.start("capture", work, folder, run)
+        return self.start("capture", work, folder, run=run, phases=capture.estimate(run)["phases"])
 
     def plugin(self, identity, name, body):
         plugin = plugins.load().get(name)
@@ -198,7 +235,7 @@ class Dashboard:
             raise FileNotFoundError(f"The {name} plugin is not installed.")
         folder = self.folder(identity)
         make = plugin.prepare(folder, body)
-        return self.start("plugin", lambda job: make(job.progress), folder, plugin=name)
+        return self.start("plugin", lambda job: make(job.progress), folder, plugin=name, phases=plugin.estimate(folder))
 
     def stop(self):
         if self.job and self.job.state == "running":
@@ -211,11 +248,12 @@ class Dashboard:
             return None
         state = dict(id=job.id, kind=job.kind, state=job.state, phase=job.phase, done=job.done, total=job.total,
                      unit=job.unit, error=job.error, stopping=job.stop.is_set())
+        if job.state == "running":
+            state.update(job.times())
         if job.kind == "plugin":
             state.update(capture=job.folder.name, plugin=job.plugin)
         if job.kind == "capture":
             state["capture"] = job.folder.name
-            state["seconds"] = capture.estimate(job.run)["seconds"]
             state["stages"] = {stage["mode"]: dict(done=len(stage["results"]), total=capture.total(stage))
                                for stage in job.run["stages"]}
         return state
@@ -264,8 +302,11 @@ class Dashboard:
     def detail(self, identity):
         folder, run, live = self.load(identity)
         files = {name: (folder / name).stat().st_size for name in OUTPUTS if (folder / name).is_file()}
-        made = {name: dict(missing=plugin.missing(folder), result=plugin.saved(folder))
-                for name, plugin in plugins.load().items()}
+        made = {}
+        for name, plugin in plugins.load().items():
+            missing = plugin.missing(folder)
+            made[name] = dict(missing=missing, result=plugin.saved(folder),
+                              seconds=0 if missing else round(sum(plugin.estimate(folder).values())))
         return dict(summary(identity, run, live), folder=str(folder), files=files, plugins=made)
 
     def photos(self, identity, after):

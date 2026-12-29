@@ -16,6 +16,7 @@ from .geo import (MERCATOR_RADIUS, RADIUS, collection, coordinate, corners, exte
                   pixel, tile_ring, tiles, vertices)
 
 SOURCES = ("streetview", "satellite", "osm", "terrain", "mesh")
+PHASES = dict(streetview="Street View", satellite="Satellite", osm="OSM map", terrain="Terrain", mesh="3D mesh")
 FORMAT_VERSION = 6
 DEFAULT_OPTIONS = dict(
     include=["streetview", "satellite", "osm", "terrain"], step=30, fov=75, depth="roads", streetview_format="jpg",
@@ -33,6 +34,8 @@ REQUEST_WORKERS = dict(sphere_tile="streetview_workers", satellite_tile="satelli
                        mesh_bulk="mesh_workers")
 SPHERE_TILES = (1, 2, 8, 32, 128, 512)
 OSM_EXPORT_SECONDS = 10
+# The phase that builds the files of a source, and its seconds for each saved tile or node.
+BUILDS = dict(satellite=("Building satellite.tif", 0.06), mesh=("Building mesh.glb", 0.015))
 
 OSM_NOTES = {
     "map": "OSM XML from Geofabrik with original tags and topology; coordinates are WGS84. Contributor names, IDs and changeset IDs are omitted by Geofabrik.",
@@ -147,37 +150,40 @@ def total(stage):
 
 
 def estimate(run):
-    """Estimate remaining work from measured request costs and typical sphere sizes.
+    """Estimate remaining work from measured request costs and typical sphere sizes, in total and by phase, in order.
 
-    Excludes planning, initial regional PBF downloads, and final merged exports.
+    Excludes planning and initial regional PBF downloads.
     Partly downloaded spheres are counted in full; their cached tiles may save time.
     """
     counts = dict(streetview_photos=0, streetview_stops=0, satellite_tiles=0, terrain_tiles=0, osm_maps=0, mesh_nodes=0)
-    requests = dict.fromkeys(REQUEST_SECONDS, 0)
+    options, phases, builds = run["options"], {}, {}
     for stage in run["stages"]:
-        remaining = total(stage) - len(stage["results"])
-        if stage["mode"] == "streetview":
+        mode, remaining, requests, seconds = stage["mode"], total(stage) - len(stage["results"]), {}, 0
+        if mode == "streetview":
             sphere = stage["full_sphere"]
             stops = len(stage["samples"]) - len(stage["results"]) // (1 if sphere else 2)
             counts.update(streetview_photos=remaining, streetview_stops=stops)
             requests["metadata"] = stops  # Metadata is fetched again when resuming a run.
             if sphere:
-                requests["sphere_tile"] = remaining * SPHERE_TILES[run["options"]["sphere_zoom"]]
+                requests["sphere_tile"] = remaining * SPHERE_TILES[options["sphere_zoom"]]
             else:
                 requests["photo"] = remaining
-        elif stage["mode"] == "satellite":
+        elif mode == "satellite":
             counts["satellite_tiles"] = requests["satellite_tile"] = remaining
-        elif stage["mode"] == "osm":
+        elif mode == "osm":
             counts["osm_maps"] = remaining
-        elif stage["mode"] == "mesh":
+            seconds = remaining * OSM_EXPORT_SECONDS
+        elif mode == "mesh":
             counts["mesh_nodes"] = requests["mesh_node"] = remaining
         else:
             counts["terrain_tiles"] = requests["terrain_tile"] = remaining
-    options = run["options"]
-    seconds = sum(count * REQUEST_SECONDS[kind] / workers(options, kind) for kind, count in requests.items())
-    seconds += counts["osm_maps"] * OSM_EXPORT_SECONDS
-    seconds += max(0, sum(requests.values()) - 1) * options["delay"]
-    return dict(counts, seconds=math.ceil(seconds))
+        phases[PHASES[mode]] = seconds + sum(count * (REQUEST_SECONDS[kind] / workers(options, kind) + options["delay"])
+                                             for kind, count in requests.items())
+        if remaining and mode in BUILDS:
+            name, seconds = BUILDS[mode]
+            builds[name] = total(stage) * seconds
+    phases |= builds
+    return dict(counts, seconds=math.ceil(sum(phases.values())), phases=phases)
 
 
 def workers(options, kind):
@@ -231,7 +237,6 @@ def capture_streetview(stage, run, folder, client, progress):
     options = run["options"]
     sphere = stage["full_sphere"]
     metadata = None
-    progress("Street View", len(stage["results"]), total(stage))
     for index in range(len(stage["results"]), total(stage)):
         sample = stage["samples"][index if sphere else index // 2]
         part = stage["paths"][sample["path_index"]]
@@ -259,13 +264,10 @@ def capture_streetview(stage, run, folder, client, progress):
             photo.update(status="skipped", reason=str(error))
         stage["results"].append(photo)
         yield
-        progress("Street View", index + 1, total(stage))
 
 
 def capture_satellite(stage, run, folder, client, progress):
-    done = len(stage["results"])
-    progress("Satellite", done, total(stage))
-    remaining = list(tiles(stage["grid"]))[done:]
+    remaining = list(tiles(stage["grid"]))[len(stage["results"]):]
     addresses = [f"https://mt1.google.com/vt/lyrs=s&x={tile['x']}&y={tile['y']}&z={tile['zoom']}" for tile in remaining]
     downloads = fetch(client, addresses, run["options"]["satellite_workers"], missing_ok=True)
     for tile, address, data in zip(remaining, addresses, downloads):
@@ -287,9 +289,7 @@ def capture_satellite(stage, run, folder, client, progress):
                 f"_x{tile['x']}_y{tile['y']}.{extension}")
         write_bytes(folder / name, data)
         stage["results"].append(dict(tile, filename=name, source_url=address, captured_at=now()))
-        done += 1
         yield
-        progress("Satellite", done, total(stage))
 
 
 def capture_osm(stage, run, folder, client, progress):
@@ -299,9 +299,7 @@ def capture_osm(stage, run, folder, client, progress):
 
 
 def capture_terrain(stage, run, folder, client, progress):
-    done = len(stage["results"])
-    progress("Downloading terrain tiles", done, total(stage))
-    remaining = list(tiles(stage["grid"]))[done:]
+    remaining = list(tiles(stage["grid"]))[len(stage["results"]):]
     addresses = [f"https://elevation-tiles-prod.s3.amazonaws.com/geotiff/{tile['zoom']}/{tile['x']}/{tile['y']}.tif"
                  for tile in remaining]
     for tile, address, data in zip(remaining, addresses, fetch(client, addresses, run["options"]["terrain_workers"])):
@@ -309,15 +307,11 @@ def capture_terrain(stage, run, folder, client, progress):
         name = f"terrain/tiles/terrain_z{tile['zoom']}_x{tile['x']}_y{tile['y']}.tif"
         write_bytes(folder / name, data)
         stage["results"].append(dict(tile, filename=name, source_url=address, captured_at=now()))
-        done += 1
         yield
-        progress("Downloading terrain tiles", done, total(stage))
 
 
 def capture_mesh(stage, run, folder, client, progress):
-    done = len(stage["results"])
-    progress("3D mesh", done, total(stage))
-    nodes = stage["nodes"][done:]
+    nodes = stage["nodes"][len(stage["results"]):]
     for node, data in zip(nodes, fetch(client, map(mesh.address, nodes), run["options"]["mesh_workers"], missing_ok=True)):
         if data is None:
             stage["results"].append(dict(status="skipped", reason="The 3D mesh node is not available."))
@@ -326,9 +320,7 @@ def capture_mesh(stage, run, folder, client, progress):
             name = f"mesh/nodes/{node[0]}.bin"
             write_bytes(folder / name, data)
             stage["results"].append(dict(filename=name))
-        done += 1
         yield
-        progress("3D mesh", done, total(stage))
 
 
 STAGES = dict(streetview=capture_streetview, satellite=capture_satellite, osm=capture_osm, terrain=capture_terrain,
@@ -412,27 +404,36 @@ def download(run, folder, client, progress):
     run.update(state="running", exports_saved=False)
     run.pop("error", None)
     run.pop("finished_at", None)
+    started = time.monotonic() - run.get("seconds", 0)
     errors = []
-    try:
+
+    def save():
+        run["seconds"] = round(time.monotonic() - started)  # Without the time a stopped run waited to be resumed.
         write_json(folder / "manifest.json", run)
+
+    try:
+        save()
         saved_at, unsaved = time.monotonic(), 0
         for stage in run["stages"]:
             if len(stage["results"]) == total(stage):
                 continue
+            name = PHASES[stage["mode"]]
+            progress(name, len(stage["results"]), total(stage))
             # Checkpoint slow items every time and quick ones in batches.
             slow = stage["mode"] in ("osm", "terrain") or stage.get("full_sphere")
             try:
                 for _ in STAGES[stage["mode"]](stage, run, folder, client, progress):
                     unsaved += 1
                     if slow or unsaved >= 50 or time.monotonic() - saved_at >= 30:
-                        write_json(folder / "manifest.json", run)
+                        save()
                         saved_at, unsaved = time.monotonic(), 0
+                    progress(name, len(stage["results"]), total(stage))
             except (OSError, ValueError) as error:
                 if stage["mode"] != "osm":
                     raise
                 # Keep the other sources going if the map fails; report the error after saving it.
                 errors.append(error)
-            write_json(folder / "manifest.json", run)
+            save()
     except (Exception, KeyboardInterrupt) as error:
         errors.append(error)
     try:
@@ -444,7 +445,7 @@ def download(run, folder, client, progress):
                    error=" Export also failed: ".join(str(error) or "Interrupted" for error in errors))
     else:
         run.update(state="complete", finished_at=now())
-    write_json(folder / "manifest.json", run)
+    save()
     if errors:
         raise errors[0]
 

@@ -7,6 +7,7 @@ import json
 import os
 import re
 import sys
+import time
 import traceback
 from dataclasses import asdict, dataclass, field, fields, replace
 from functools import cache, partial
@@ -60,6 +61,7 @@ class Plugin:
     run: Callable
     options: type = NoOptions  # A dataclass of bool, int, float, and str fields made with option().
     needs: tuple = ()  # Sources the capture must have saved, such as ("mesh", "osm").
+    phases: Callable = None  # phases(capture, output): seconds that each phase of a run may take, by name, in order.
     name: str = ""  # Set by load() from the entry point.
 
     def __post_init__(self):
@@ -83,6 +85,10 @@ class Plugin:
         """Needed sources that a capture has not saved."""
         return [source for source in self.needs if not (folder / FILES[source]).is_file()]
 
+    def estimate(self, folder):
+        """Seconds that each phase of a run may take; empty if the plugin does not tell."""
+        return self.phases(folder, folder / self.name) if self.phases else {}
+
     def prepare(self, folder, values):
         """Check the capture and the option values; the returned function does the work, given progress."""
         items = {item["name"]: item for item in self.describe()}
@@ -97,12 +103,13 @@ class Plugin:
 
     def make(self, folder, options, progress):
         """Run the plugin and list what it made in result.json, inside its folder."""
-        output = folder / self.name
+        output, started = folder / self.name, time.monotonic()
         output.mkdir(exist_ok=True)
         try:
             result = self.run(folder, output, options, progress)
             files = [Path(file).resolve().relative_to(output.resolve()).as_posix() for file in result.files]
-            record = dict(options=asdict(options), facts=result.facts, files=files, finished_at=now())
+            record = dict(options=asdict(options), facts=result.facts, files=files, finished_at=now(),
+                          seconds=round(time.monotonic() - started))
             write_json(output / "result.json", record)
         except (OSError, ValueError, RequestError):
             raise
@@ -121,7 +128,7 @@ class Plugin:
             files = {output / file: (output / file).stat() for file in record["files"]}
             if any(stat.st_mtime_ns > recorded for stat in files.values()):
                 return None  # A later run changed them and did not finish.
-            return dict(facts=record["facts"], finished_at=record["finished_at"],
+            return dict(facts=record["facts"], finished_at=record["finished_at"], seconds=record.get("seconds"),
                         files={file.relative_to(folder).as_posix(): stat.st_size for file, stat in files.items()},
                         folder=os.path.commonpath([file.parent for file in files] or [output]))
         except (OSError, ValueError, KeyError, TypeError):

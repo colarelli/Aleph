@@ -38,8 +38,6 @@ const SLOW_CAPTURE = SPEEDS[2].limit;  // Captures are expected to take a while;
 // Settings that shorten a slow capture, by source.
 const SHORTER = {streetview: "wider Street View spacing", satellite: "a lower satellite zoom", terrain: "a lower terrain zoom",
                  mesh: "lower 3D mesh detail"};
-// Progress phases that a capture stage row already shows.
-const DOWNLOADS = new Set(["Street View", "Satellite", "Downloading terrain tiles", "3D mesh"]);
 const LARGE_MESH = 250e6;  // Bytes of mesh.glb that ask first: its textures can need several GB of graphics memory.
 const PITCH = 60;  // Degrees the map tilts to for 3D layers.
 
@@ -91,6 +89,9 @@ function duration(seconds) {
   return `${hours} h${remainder ? ` ${remainder} min` : ""}`;
 }
 
+// Time already spent, to the second.
+const elapsed = seconds => seconds < 60 ? `${seconds} s` : seconds < 3600 ? `${Math.floor(seconds / 60)} min ${seconds % 60} s`
+  : `${Math.floor(seconds / 3600)} h ${Math.floor(seconds / 60) % 60} min`;
 const meters = m => m >= 1000 ? `${(m / 1000).toFixed(m >= 10000 ? 0 : 1)} km` : `${Math.round(m)} m`;
 const resolution = m => `${m < 1 ? m.toFixed(2) : m.toFixed(1)} m/px`;
 function megapixels(width, height) {
@@ -844,17 +845,38 @@ function renderArea() {
 
 // Progress
 
+// The whole work, with the time left if its phases are known, and under it each phase: done, going on, or waiting.
 function renderProgress(container, job) {
-  const bar = $(".bar", container);
-  const known = job.total != null && job.total > 0;
-  bar.classList.toggle("indeterminate", !known);
-  $("i", bar).style.width = known ? `${Math.min(100, job.done / job.total * 100)}%` : "";
-  let amount = "";
-  if (job.unit === "bytes") amount = `${(job.done / 1e6).toFixed(1)}${job.total ? ` / ${(job.total / 1e6).toFixed(1)}` : ""} MB`;
-  else if (known) amount = `${number(job.done)} / ${number(job.total)}`;
-  else if (job.done) amount = number(job.done);
+  if (!container.firstChild) {
+    container.innerHTML = `<p class="label"></p><p class="big"></p><div class="bar"><i></i></div>
+      <p class="progress-text"></p><ul class="stages compact phases"></ul>`;
+  }
+  const part = job.total > 0 ? Math.min(1, job.done / job.total) : null, share = job.share ?? part;
+  const timed = job.left != null && !job.stopping, percent = `${Math.floor(share * 100)}%`;
+  $(".label", container).textContent = job.stopping ? "Stopping" : timed ? "Time left" : "Working";
+  $(".big", container).hidden = !timed;
+  $(".big", container).textContent = job.left < 5 ? "Almost done" : `~ ${duration(job.left)}`;
+  $(".bar", container).classList.toggle("indeterminate", share == null);
+  $(".bar i", container).style.width = share == null ? "" : percent;
   $(".progress-text", container).innerHTML =
-    `<span>${esc(job.stopping ? "Stopping…" : job.phase)}</span><span>${esc(amount)}</span>`;
+    `<span>${share == null ? "" : `${percent} done`}</span><span>${elapsed(job.seconds)} so far</span>`;
+
+  const scale = job.unit === "bytes" ? 1e6 : 1;
+  const count = value => (value / scale).toLocaleString("en-US", {maximumFractionDigits: 0});  // In full, so that it moves.
+  const amount = !job.done && part == null ? "" : `${count(job.done)}${part == null ? "" : ` / ${count(job.total)}`}${scale > 1 ? " MB" : ""}`;
+  const row = (state, mark, name, value, more = "") =>
+    `<li class="${state}">${mark}<span>${esc(name)}</span><span class="value">${esc(value)}</span>${more}</li>`;
+  const phases = job.phases.length ? job.phases : [{name: job.phase}];
+  fill($(".phases", container), phases.map(({name, seconds}, i) => {
+    if (i > job.current) return row("waiting", "<i></i>", name, "");
+    if (i < job.current) {
+      const {done, total} = job.stages?.[Object.keys(NAMES).find(mode => NAMES[mode] === name)] ?? {};
+      return done < total ? row("done", icon("error"), name, "Failed")
+        : row("done", icon("check"), name, seconds ? elapsed(seconds) : "Done");
+    }
+    return row("now", "<i></i>", name, amount, (name === job.phase ? "" : `<span class="detail">${esc(job.phase)}</span>`)
+      + (job.phases.length && part != null ? `<span class="bar"><i style="width:${(part * 100).toFixed(1)}%"></i></span>` : ""));
+  }).join(""));
 }
 
 const running = (kind, id) => {
@@ -888,18 +910,13 @@ function renderLibrary() {
         <span class="detail">${esc(c.error)}</span></div></li>`;
     }
     const live = running("capture", c.id);
-    const bar = live ? `<span class="bar"><i style="width:${libraryProgress()}%"></i></span>` : "";
+    const bar = live ? `<span class="bar"><i style="width:${(state.job.share ?? 0) * 100}%"></i></span>` : "";
     const status = live ? "running" : c.state;
     return `<li><button type="button" class="capture" data-id="${esc(c.id)}">
       <span class="when">${esc(when(c.started_at))}</span><span class="state ${status}">${STATES[status]}</span>
       <span class="detail">${esc(c.options.include.map(s => NAMES[s]).join(", "))} (${esc(dimensions(c.polygon))})</span>${bar}
     </button></li>`;
   }).join("");
-}
-
-function libraryProgress() {
-  const stages = Object.values(state.job.stages);
-  return (stages.reduce((sum, stage) => sum + stage.done / Math.max(1, stage.total), 0) / stages.length * 100).toFixed(1);
 }
 
 function hoverCapture(id) {
@@ -926,7 +943,7 @@ function renderPreview() {
   const job = state.job;
   const planning = running("plan");
   $("#planning").hidden = !planning;
-  if (planning) renderProgress($("#planning .progress"), job);
+  if (planning) renderProgress($("#planning"), job);
   $("#cancel-plan").hidden = !planning;
   $("#cancel-plan").disabled = !!job?.stopping;
   $("#plan").hidden = !state.preview;
@@ -1103,23 +1120,10 @@ function renderCapture() {
   const live = running("capture", c.id);
   const status = live ? "running" : c.state;
   $("#capture-title").textContent = when(c.started_at);
-  $("#capture-meta").textContent = `${STATES[status]}: ${dimensions(c.polygon)}`;
+  $("#capture-meta").textContent = `${STATES[status]}: ${dimensions(c.polygon)}${
+    !live && c.seconds ? `, in ${elapsed(c.seconds)}` : ""}`;
   $("#progress").hidden = !live;
-  if (live) {
-    const downloadPhase = DOWNLOADS.has(job.phase) && !job.stopping;
-    $("#phase").hidden = downloadPhase;
-    renderProgress($("#phase"), job);
-    const downloading = Object.values(job.stages).some(stage => stage.done < stage.total);
-    $("#progress .label").textContent = downloading ? `Capturing: about ${duration(job.seconds)} left` : "Building files";
-    // Only the stage downloading now gets a bar, unless the phase line below already shows one.
-    const active = downloadPhase && Object.keys(job.stages).find(mode => job.stages[mode].done < job.stages[mode].total);
-    $("#progress-stages").innerHTML = Object.entries(job.stages).map(([mode, s]) => {
-      const finished = s.done >= s.total;
-      const bar = mode === active ? `<span class="bar"><i style="width:${(s.done / Math.max(1, s.total) * 100).toFixed(1)}%"></i></span>` : "";
-      return `<li class="${finished ? "done" : ""}">${icon(mode)}<span>${NAMES[mode]}</span>
-        <span class="value">${finished ? "Done" : `${number(s.done)} / ${number(s.total)}`}</span>${bar}</li>`;
-    }).join("");
-  }
+  if (live) renderProgress($("#progress"), job);
   // Stopping on request is not an error worth showing.
   const error = !live && c.error && c.state !== "complete" && c.error !== "Interrupted";
   $("#capture-error").hidden = !error;
@@ -1168,8 +1172,7 @@ function renderLayers() {
   }
   if (s.mesh) {
     const glb = c.files["mesh.glb"];
-    groups.push(["mesh", solid("mesh", "Show in 3D", state.meshLoading ? "Loading…" : glb ? megabytes(glb)
-      : `${number(s.mesh.done)} / ${plural(s.mesh.total, "node")}`, !glb)]);
+    groups.push(["mesh", solid("mesh", "Show in 3D", state.meshLoading ? "Loading…" : glb ? megabytes(glb) : "after download", !glb)]);
   }
   groups.push(["map", toggle("outline", "Capture outline") + toggle("basemap", "Basemap")]);
   $("#layers").innerHTML = groups.map(([mode, rows]) =>
@@ -1224,21 +1227,31 @@ function readPlugin() {
   }));
 }
 
+// Why a plugin cannot run on the open capture, if it cannot.
+function blocked(name) {
+  const {missing} = state.capture.plugins[name];
+  return running("capture", state.capture.id) ? "Available when the capture is complete"
+    : missing.length ? `Needs ${missing.map(mode => NAMES[mode]).join(" and ")}, not in this capture` : "";
+}
+
 function renderPlugins() {
   const {capture, job, plugin} = state;
   fill($("#plugin-list"), state.config.plugins.map(({name, title, help}) => {
-    const {result} = capture.plugins[name];
-    const status = pluginRunning(name) ? "Running now" : result ? `Last run ${when(result.finished_at)}` : "";
-    return `<li><a class="button wide" href="#/capture/${encodeURIComponent(capture.id)}/${name}">${esc(title)}</a>
-      <p class="detail">${esc(help)}</p><p class="detail">${status}</p></li>`;
+    const {result} = capture.plugins[name], reason = blocked(name);
+    const status = reason || (pluginRunning(name) ? "Running now" : result ? `Last run ${made(result)}` : "");
+    return `<li>${reason && !result ? `<button type="button" class="wide" disabled>${esc(title)}</button>`
+      : `<a class="button wide" href="#/capture/${encodeURIComponent(capture.id)}/${name}">${esc(title)}</a>`}
+      <p class="detail">${esc(help)}</p><p class="detail">${esc(status)}</p></li>`;
   }).join(""));
   renderResult();
   if (!plugin) return;
-  const live = pluginRunning(plugin.name), {missing} = capture.plugins[plugin.name];
+  const live = pluginRunning(plugin.name), reason = blocked(plugin.name), {seconds, result} = capture.plugins[plugin.name];
   $("#run").hidden = live;
-  $("#run").disabled = missing.length > 0 || job?.state === "running";
-  $("#run").textContent = job?.state === "running" ? "Another task is running"
-    : missing.length ? `Needs ${missing.map(mode => NAMES[mode]).join(" and ")}, not in this capture` : "Run";
+  $("#run").disabled = !!reason || job?.state === "running";
+  $("#run").textContent = reason || (job?.state === "running" ? "Another task is running" : "Run");
+  $("#plugin-time").hidden = live || !!reason || !seconds;
+  $("#plugin-time .big").textContent = `~ ${duration(seconds)}`;
+  $("#plugin-time .detail").textContent = result?.seconds ? `The last run took ${elapsed(result.seconds)}.` : "";
   $("#plugin-stop").hidden = !live;
   $("#plugin-stop").disabled = !!job?.stopping;
   $("#plugin-stop").textContent = job?.stopping ? "Stopping…" : "Stop";
@@ -1246,6 +1259,8 @@ function renderPlugins() {
   if (live) renderProgress($("#plugin-progress"), job);
   if (job?.state === "failed" && job.capture === capture.id && job.plugin === plugin.name) showPluginError(job.error);
 }
+
+const made = result => when(result.finished_at) + (result.seconds ? `, in ${elapsed(result.seconds)}` : "");
 
 // What the plugin made: its facts and files under the map, and its page, if the first file is one, in place of the map.
 function renderResult() {
@@ -1260,7 +1275,7 @@ function renderResult() {
     page.dataset.address = address;
     page.contentWindow.location.replace(address);  // Unlike src, it leaves the Back button to the dashboard.
   }
-  fill($("#result"), `<dl>${Object.entries(result.facts).map(([label, value]) =>
+  fill($("#result"), `<dl>${Object.entries({...result.facts, Made: made(result)}).map(([label, value]) =>
       `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>
     <ul class="files">${files.map(([path, bytes]) => `<li><a href="${filePath(capture.id, path)}" target="_blank">${
       esc(path.split("/").at(-1))}</a><span class="value">${megabytes(bytes)}</span></li>`).join("")}</ul>
@@ -1358,7 +1373,7 @@ async function poll() {
   if (state.view === "library") {
     const bar = job?.kind === "capture" && $(`.capture[data-id="${CSS.escape(job.capture)}"] .bar i`);
     if (finished || (running("capture") && !bar)) loadCaptures();
-    else if (bar) bar.style.width = `${libraryProgress()}%`;
+    else if (bar) bar.style.width = `${(job.share ?? 0) * 100}%`;
   }
   if (job?.state === "running") pollTimer = setTimeout(poll, 700);
 }

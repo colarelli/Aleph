@@ -19,34 +19,32 @@ def style(text, code="1"):
     return text
 
 
+def duration(seconds):
+    minutes, seconds = divmod(seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours} hr {minutes} min" if hours else f"{minutes} min {seconds} sec" if minutes else f"{seconds} sec"
+
+
 def describe(run):
     estimate = capture.estimate(run)
     print(style("Capture plan"), file=sys.stderr)
     for stage in run["stages"]:
         mode = stage["mode"]
         if mode == "streetview":
-            label = "Street View"
             kind = "spheres" if stage.get("full_sphere") else "photos"
             message = f"{estimate['streetview_photos']:,} {kind} at {estimate['streetview_stops']:,} stops"
         elif mode == "satellite":
-            label = "Satellite"
             g = stage["grid"]
             scale = capture.resolution(run["polygon"], g["zoom"])
             message = f"{estimate['satellite_tiles']:,} tiles, {g['width']:,} × {g['height']:,} px at about {scale:.2f} m/px"
         elif mode == "osm":
-            label = "OSM map"
             message = "1 extract" if estimate["osm_maps"] else "already saved"
         elif mode == "mesh":
-            label = "3D mesh"
             message = f"{estimate['mesh_nodes']:,} nodes down to level {stage['level']}"
         else:
-            label = "Terrain"
             message = f"{estimate['terrain_tiles']:,} tiles"
-        print(f"  {label:<15}{message}", file=sys.stderr)
-    minutes, seconds = divmod(estimate["seconds"], 60)
-    hours, minutes = divmod(minutes, 60)
-    duration = f"{hours} hr {minutes} min" if hours else f"{minutes} min {seconds} sec" if minutes else f"{seconds} sec"
-    print(f"  Estimated download time: {style('~' + duration)}", file=sys.stderr)
+        print(f"  {capture.PHASES[mode]:<15}{message}", file=sys.stderr)
+    print(f"  Estimated time: {style('~' + duration(estimate['seconds']))}", file=sys.stderr)
 
 
 def proceed():
@@ -155,7 +153,8 @@ def emit(result, as_json):
     if as_json:
         print(json.dumps(result, ensure_ascii=False, allow_nan=False))
     elif "facts" in result:
-        print("\n".join([*(f"{label}: {value}" for label, value in result["facts"].items()), *result["files"]]))
+        print("\n".join([*(f"{label}: {value}" for label, value in result["facts"].items()),
+                         f"Time: {duration(result['seconds'])}", *result["files"]]))
     elif result.get("folder"):
         if place := result.get("place"):
             print(f"Selected: {place['label']} ({place['id']})")
@@ -170,7 +169,9 @@ def emit(result, as_json):
             if result["status"] == "partial":
                 print(f"Missing stops: see {Path(result['folder']) / 'result.json'}", file=sys.stderr)
         else:
-            label = "Capture exported" if result.get("action") == "export" else f"Capture {result['status']}"
+            label = ("Capture exported" if result["action"] == "export"
+                     else f"Capture complete in {duration(result['seconds'])}" if result["status"] == "complete"
+                     else f"Capture {result['status']}")
             print(f"{label}\n{result['folder']}")
     elif "results" in result:
         if result["results"]:
@@ -251,7 +252,7 @@ def main(argv=None):
                 print(style(f"Skipped {skipped:,} unavailable Street View {'photo' if skipped == 1 else 'photos'}.", "33"),
                       file=sys.stderr)
         result = dict(command="capture", action=action, status=run["state"], folder=str(folder),
-                      manifest=str(folder / "manifest.json"))
+                      manifest=str(folder / "manifest.json"), seconds=run.get("seconds", 0))
         if save_only:
             result["estimate"] = capture.estimate(run)
         emit(result, as_json)

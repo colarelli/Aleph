@@ -13,7 +13,7 @@ alephgeo tags captures/aleph-20261025T101500Z-abc123 --tag shop
 
 `alephgeo --help` lists the installed plugins, and `alephgeo NAME --help` their options. In the dashboard, open a capture and choose one under **Plugins** to set its options, run it, and see what it made.
 
-Each plugin writes in its own folder inside the capture. `result.json` in that folder lists the options, facts, and files of the last finished run.
+Each plugin writes in its own folder inside the capture. `result.json` in that folder lists the options, facts, files, and time of the last finished run.
 
 A plugin can do anything you can do on your computer, so only install the ones you trust.
 
@@ -96,5 +96,15 @@ To check values further, raise `ValueError` in `__post_init__`.
 ### Plugin
 
 `needs` names the sources the capture must have: `streetview`, `satellite`, `osm`, `terrain`, or `mesh`. Without them the plugin does not start.
+
+`phases` tells how long a run may take. It is a function of `capture` and `output` that returns the seconds of each phase, in order, by the name `run` gives to `progress`. The dashboard shows their total before a run, then a list of the phases with the time left, which it corrects as the work goes on. For the plugin above:
+
+```python
+def phases(capture, output):
+    return {"Reading the map": (capture / "map.osm").stat().st_size / 5e6}
+
+
+plugin = Plugin("Tag list", "List the OSM objects that have a tag", run, Options, needs=("osm",), phases=phases)
+```
 
 Aleph imports every plugin each time it starts, so import heavy packages inside `run`.

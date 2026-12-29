@@ -374,14 +374,20 @@ input[type=range]::-moz-range-thumb { width: 24px; height: 18px; border: 0; bord
 }
 .small .icon, .segmented .icon { width: 13px; height: 13px; }
 
-.bar { height: 4px; background: var(--line); overflow: hidden; }
+.bar { height: 6px; background: var(--line); overflow: hidden; }
 .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
 .bar.indeterminate i { width: 30%; animation: slide 1.2s ease-in-out infinite; }
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 .progress-text { display: flex; justify-content: space-between; gap: 12px; margin-top: 8px; }
 .progress-text span:last-child { color: var(--muted); font: 12px var(--mono); }
-#phase { margin-top: 12px; }
-.done { color: var(--muted); }
+.progress > .label { margin-bottom: 4px; }
+.phases { margin-top: 8px; }
+.phases li > i { justify-self: center; width: 8px; height: 8px; border: 1px solid var(--muted); border-radius: 50%; }
+.phases .done, .phases .waiting { color: var(--muted); }
+.phases .now { font-weight: 600; }
+.phases .now > i { border-color: var(--accent); background: var(--accent); }
+.phases .now .detail { font-weight: 400; }
+.phases .now .bar { height: 3px; margin-top: 2px; }
 
 /* Library */
 
@@ -419,6 +425,7 @@ input[type=range]::-moz-range-thumb { width: 24px; height: 18px; border: 0; bord
   padding: 5px 0;
   cursor: pointer;
 }
+.toggle:has(:disabled) { opacity: .45; cursor: default; }
 .toggle .value, .files .value { margin-left: auto; color: var(--muted); font: 11px var(--mono); }
 .files li { display: flex; gap: 10px; padding: 4px 0; font: 12px var(--mono); }
 .files + .root { margin-top: 10px; }

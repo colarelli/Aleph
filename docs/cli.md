@@ -190,7 +190,7 @@ aleph-20261025T101500Z-abc123/
 alephgeo dashboard -o captures
 ```
 
-Opens `http://127.0.0.1:8100` in your browser. Draw a rectangle or polygon, choose sources and settings, check the preview and estimate, and start the capture. Open any capture in `captures`, including ones made with `capture create`, to toggle layers, explore the mesh or terrain in 3D, run [plugins](plugins.md), or resume it. Quitting during a capture stops it so it can be resumed later.
+Opens `http://127.0.0.1:8100` in your browser. Draw a rectangle or polygon, choose sources and settings, check the preview and estimate, and start the capture. Open any capture in `captures`, including ones made with `capture create`, to toggle layers, explore the mesh or terrain in 3D, run [plugins](plugins.md), or resume it. While a capture or a plugin works, the dashboard lists its phases with the time taken and the time left. Quitting during a capture stops it so it can be resumed later.
 
 | Option | Description |
 | --- | --- |
