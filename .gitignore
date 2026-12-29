@@ -7,3 +7,7 @@ aleph-*/
 build/
 dist/
 *.egg-info/
+
+# Local working notes
+/AGENTS.md
+/CLAUDE.md

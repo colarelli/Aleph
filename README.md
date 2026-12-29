@@ -65,10 +65,11 @@ See the [CLI docs](docs/cli.md) for examples and details.
 
 ## Add plugins
 
-Plugins make something new out of a capture, such as a model to print in 3D. Download one and install it in the same environment as Aleph:
+Plugins add tools to the capture dashboard. For example, [Aleph Print](https://github.com/hi-Storia/aleph-print) turns terrain and buildings into STL files for 3D printing. Install it in the same Python environment as Aleph.
 
 ```sh
-python -m pip install path/to/plugin
+git clone https://github.com/hi-Storia/aleph-print.git
+python -m pip install ./aleph-print
 ```
 
 Then restart the dashboard: the plugin has a button on the page of each capture. It is also a command, listed by `alephgeo --help`. See the [plugin docs](docs/plugins.md) for details, or to write your own.
