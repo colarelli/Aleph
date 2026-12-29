@@ -1201,7 +1201,7 @@ function pluginField({name, type, label, help, unit, choices}) {
     : `<label class="field">${content}</label>`;
 }
 
-// The form keeps the last values used, like the capture settings.
+// The form starts from the options of the result on show, or else from the last ones used, like the capture settings.
 function openPlugin() {
   const {name, title, help, options} = state.plugin;
   const groups = [...Map.groupBy(options, option => option.group)].map(([group, options]) => {
@@ -1231,6 +1231,12 @@ function readPlugin() {
   }));
 }
 
+// Whether the form no longer has the options of a result or job; one that did not exist yet counts as its default.
+function changed({options}) {
+  const values = readPlugin();
+  return state.plugin.options.some(({name, default: fallback}) => values[name] !== (options[name] ?? fallback));
+}
+
 // Why a plugin cannot run on the open capture, if it cannot.
 function blocked(name) {
   const {missing} = state.capture.plugins[name];
@@ -1249,21 +1255,32 @@ function renderPlugins() {
   }).join(""));
   renderResult();
   if (!plugin) return;
-  const live = pluginRunning(plugin.name), reason = blocked(plugin.name), {seconds} = capture.plugins[plugin.name];
-  const fields = $("#plugin-form fieldset");
+  const live = pluginRunning(plugin.name), reason = blocked(plugin.name), {result, seconds} = capture.plugins[plugin.name];
+  const fields = $("#plugin-form fieldset"), busy = job?.state === "running";
+  if (result && fields.dataset.result !== result.finished_at) {
+    fields.dataset.result = result.finished_at;
+    fillPlugin(result.options);
+  }
   if (live && !fields.disabled) fillPlugin(job.options);  // The run may have started from another page.
   fields.disabled = live;  // It keeps the options it started with.
-  $("#run").hidden = live;
-  $("#run").disabled = !!reason || job?.state === "running";
-  $("#run").textContent = reason || (job?.state === "running" ? "Another task is running" : "Run");
-  $("#plugin-time").hidden = live || !!reason || !seconds;
+  // With files made with these options there is nothing left to do, so running again is only a quiet choice.
+  const ready = !live && !!result && !changed(result);
+  $("#plugin-ready").hidden = !ready;
+  $("#run-again").hidden = !!reason;
+  $("#run-again").disabled = busy;
+  $("#run-again").textContent = `Run again${seconds ? `, ~ ${duration(seconds)}` : ""}`;
+  $("#plugin-changed").hidden = live || ready || !result;
+  $("#run").hidden = live || ready;
+  $("#run").disabled = ready || !!reason || busy;  // Also when hidden, or the Enter key would press it.
+  $("#run").textContent = reason || (busy ? "Another task is running" : result ? "Run with the new options" : "Run");
+  $("#plugin-time").hidden = live || ready || !!reason || !seconds;
   $("#plugin-time .big").textContent = `~ ${duration(seconds)}`;
   $("#plugin-stop").hidden = !live;
   $("#plugin-stop").disabled = !!job?.stopping;
   $("#plugin-stop").textContent = job?.stopping ? "Stopping…" : "Stop";
   $("#plugin-progress").hidden = !live;
   if (live) renderProgress($("#plugin-progress"), job);
-  if (job?.state === "failed" && job.capture === capture.id && job.plugin === plugin.name) showPluginError(job.error);
+  if (job?.state === "failed" && job.capture === capture.id && job.plugin === plugin.name && !changed(job)) showPluginError(job.error);
 }
 
 const made = result => when(result.finished_at) + (result.seconds ? `, in ${elapsed(result.seconds)}` : "");
@@ -1375,6 +1392,8 @@ async function poll() {
       if (job.stages) refresh(job.stages);
       renderCapture();
     }
+  } else if (finished) {
+    renderCapture();  // The task of another capture no longer blocks the buttons of this one.
   }
   if (state.view === "library") {
     const bar = job?.kind === "capture" && $(`.capture[data-id="${CSS.escape(job.capture)}"] .bar i`);
@@ -1521,7 +1540,16 @@ function bind() {
     } catch { /* Clipboard access can be refused. */ }
   });
   $("#plugin-form").addEventListener("submit", runPlugin);
-  $("#plugin-form").addEventListener("input", () => store.set(`plugin:${state.plugin.name}`, readPlugin()));
+  $("#plugin-form").addEventListener("input", () => {
+    store.set(`plugin:${state.plugin.name}`, readPlugin());
+    showPluginError("");  // It was about the options before the change.
+    if (state.capture) renderPlugins();
+  });
+  $("#run-again").addEventListener("click", runPlugin);
+  $("#undo").addEventListener("click", () => {
+    fillPlugin(state.capture.plugins[state.plugin.name].result.options);
+    $("#plugin-form").dispatchEvent(new Event("input"));
+  });
 
   $("#viewer-prev").addEventListener("click", () => showPhoto(state.selected - 1));
   $("#viewer-next").addEventListener("click", () => showPhoto(state.selected + 1));

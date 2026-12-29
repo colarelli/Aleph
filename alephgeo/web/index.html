@@ -227,11 +227,21 @@
       <footer class="actions">
         <p id="plugin-error" class="error" hidden></p>
         <div id="plugin-progress" class="progress" hidden></div>
+        <div id="plugin-ready" class="outcome" hidden>
+          <i data-icon="check"></i>
+          <p>Files ready<span class="detail">Made with these options</span></p>
+          <button id="run-again" type="button" class="small"></button>
+        </div>
+        <div id="plugin-changed" class="outcome" hidden>
+          <i data-icon="pencil"></i>
+          <p>Options changed<span class="detail">The files shown have the previous ones</span></p>
+          <button id="undo" type="button" class="small">Undo</button>
+        </div>
         <div id="plugin-time" hidden>
           <p class="label">Estimated time</p>
           <p class="big"></p>
         </div>
-        <button id="run" type="submit" form="plugin-form" class="accent wide">Run</button>
+        <button id="run" type="submit" form="plugin-form" class="accent wide" hidden></button>
         <button id="plugin-stop" type="button" class="wide" hidden>Stop</button>
       </footer>
     </section>

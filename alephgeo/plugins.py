@@ -120,7 +120,7 @@ class Plugin:
                     files=[str(output / file) for file in files])
 
     def saved(self, folder):
-        """The last result: facts, size of each file by its name in the capture, and the folder they share; or None."""
+        """The last result, or None: options, facts, file sizes by name in the capture, and the folder they share."""
         output = folder / self.name
         try:
             record = json.loads((output / "result.json").read_text(encoding="utf-8"))
@@ -128,7 +128,8 @@ class Plugin:
             files = {output / file: (output / file).stat() for file in record["files"]}
             if any(stat.st_mtime_ns > recorded for stat in files.values()):
                 return None  # A later run changed them and did not finish.
-            return dict(facts=record["facts"], finished_at=record["finished_at"], seconds=record.get("seconds"),
+            return dict(options=record["options"], facts=record["facts"], finished_at=record["finished_at"],
+                        seconds=record.get("seconds"),
                         files={file.relative_to(folder).as_posix(): stat.st_size for file, stat in files.items()},
                         folder=os.path.commonpath([file.parent for file in files] or [output]))
         except (OSError, ValueError, KeyError, TypeError):
