@@ -11,7 +11,7 @@ python -m pip install ./aleph-tags
 alephgeo tags captures/aleph-20261025T101500Z-abc123 --tag shop
 ```
 
-`alephgeo --help` lists the installed plugins, and `alephgeo NAME --help` their options. In the dashboard, open a capture and choose one under **Plugins** to set its options, run it, and see what it made. From then on the form starts from the options of what you see, and asks for another run only once you change them.
+`alephgeo --help` lists the installed plugins, and `alephgeo NAME --help` their options. In the dashboard, open a capture and choose one under **Plugins** to set its options, run it, and see what it made. From then on the form starts from the options of what you see, and asks for another run only once you change them. Restart the dashboard to see a plugin installed while it was open.
 
 Each plugin writes in its own folder inside the capture. `result.json` in that folder lists the options, facts, files, and time of the last finished run.
 

@@ -65,7 +65,13 @@ See the [CLI docs](docs/cli.md) for examples and details.
 
 ## Add plugins
 
-Plugins make something new out of a capture, such as a model to print in 3D. Install one in the same environment as Aleph and it becomes a command and a form in the dashboard. See the [plugin docs](docs/plugins.md) to use or write one.
+Plugins make something new out of a capture, such as a model to print in 3D. Download one and install it in the same environment as Aleph:
+
+```sh
+python -m pip install path/to/plugin
+```
+
+Then restart the dashboard: the plugin has a button on the page of each capture. It is also a command, listed by `alephgeo --help`. See the [plugin docs](docs/plugins.md) for details, or to write your own.
 
 > [!CAUTION]  
 > Data licenses:

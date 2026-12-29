@@ -1638,7 +1638,7 @@ async function init() {
   $("#root").textContent = state.config.root;
   $("#root").title = state.config.root;
   for (const slot of $$("[data-icon]")) slot.outerHTML = icon(slot.dataset.icon);
-  $("#plugins").hidden = !state.config.plugins.length;
+  $("#no-plugins").hidden = state.config.plugins.length > 0;
   fillForm({...state.config.defaults, include: [], ...store.get("options", {})});
   // Sliders start hidden inside closed sources, so their level names are placed once shown.
   const resized = new ResizeObserver(entries => entries.forEach(entry => placeTag(entry.target)));
