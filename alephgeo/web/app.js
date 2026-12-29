@@ -1203,21 +1203,25 @@ function pluginField({name, type, label, help, unit, choices}) {
 
 // The form keeps the last values used, like the capture settings.
 function openPlugin() {
-  const {name, title, help, options} = state.plugin, form = $("#plugin-form"), values = store.get(`plugin:${name}`, {});
+  const {name, title, help, options} = state.plugin;
   const groups = [...Map.groupBy(options, option => option.group)].map(([group, options]) => {
     const fields = options.map(pluginField).join("");
     return group.startsWith("Advanced") ? `<details class="block advanced"><summary class="label">${esc(group)}</summary>${fields}</details>`
       : `<section class="block">${group ? `<h2 class="label">${esc(group)}</h2>` : ""}${fields}</section>`;
   });
-  form.innerHTML = `<div class="heading"><a class="back" href="#/capture/${encodeURIComponent(state.captureId)}">← Capture</a>
-    <h1>${esc(title)}</h1><p class="meta">${esc(help)}</p></div>${groups.join("")}`;
-  for (const {name, type, default: fallback} of options) {
-    const field = form.elements.namedItem(name), value = values[name] ?? fallback;
+  $("#plugin-form").innerHTML = `<div class="heading"><a class="back" href="#/capture/${encodeURIComponent(state.captureId)}">← Capture</a>
+    <h1>${esc(title)}</h1><p class="meta">${esc(help)}</p></div><fieldset>${groups.join("")}</fieldset>`;
+  fillPlugin(store.get(`plugin:${name}`, {}));
+  showPluginError("");
+  if (state.capture) renderPlugins();
+}
+
+function fillPlugin(values) {
+  for (const {name, type, default: fallback} of state.plugin.options) {
+    const field = $("#plugin-form").elements.namedItem(name), value = values[name] ?? fallback;
     if (type === "bool") field.checked = value;
     else field.value = value;  // Also checks the matching button of a group.
   }
-  showPluginError("");
-  if (state.capture) renderPlugins();
 }
 
 function readPlugin() {
@@ -1245,13 +1249,15 @@ function renderPlugins() {
   }).join(""));
   renderResult();
   if (!plugin) return;
-  const live = pluginRunning(plugin.name), reason = blocked(plugin.name), {seconds, result} = capture.plugins[plugin.name];
+  const live = pluginRunning(plugin.name), reason = blocked(plugin.name), {seconds} = capture.plugins[plugin.name];
+  const fields = $("#plugin-form fieldset");
+  if (live && !fields.disabled) fillPlugin(job.options);  // The run may have started from another page.
+  fields.disabled = live;  // It keeps the options it started with.
   $("#run").hidden = live;
   $("#run").disabled = !!reason || job?.state === "running";
   $("#run").textContent = reason || (job?.state === "running" ? "Another task is running" : "Run");
   $("#plugin-time").hidden = live || !!reason || !seconds;
   $("#plugin-time .big").textContent = `~ ${duration(seconds)}`;
-  $("#plugin-time .detail").textContent = result?.seconds ? `The last run took ${elapsed(result.seconds)}.` : "";
   $("#plugin-stop").hidden = !live;
   $("#plugin-stop").disabled = !!job?.stopping;
   $("#plugin-stop").textContent = job?.stopping ? "Stopping…" : "Stop";

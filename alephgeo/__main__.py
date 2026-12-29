@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import capture, places, quick
 from .cli import parser
-from .common import CachedClient, Client, Progress, RequestError, now
+from .common import CachedClient, Client, Progress, RequestError, full_speed, now
 from .geo import bounds, corners, vertices
 
 
@@ -184,6 +184,7 @@ def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     as_json = "--json" in argv
     folder = plugin = None
+    full_speed()
     try:
         command = parser()
         if not argv:

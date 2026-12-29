@@ -35,10 +35,10 @@ class Job:
 
     count = 0
 
-    def __init__(self, kind, work, folder=None, run=None, plugin=None, phases=None):
+    def __init__(self, kind, work, folder=None, run=None, plugin=None, options=None, phases=None):
         Job.count += 1
         self.id, self.kind, self.folder, self.run = Job.count, kind, folder, run
-        self.plugin = plugin
+        self.plugin, self.options = plugin, options
         self.state, self.error, self.preview = "running", None, None
         self.phase, self.done, self.total, self.unit = "Starting", 0, None, None
         self.phases, self.entered = phases or {}, []  # When each known phase began.
@@ -235,7 +235,8 @@ class Dashboard:
             raise FileNotFoundError(f"The {name} plugin is not installed.")
         folder = self.folder(identity)
         make = plugin.prepare(folder, body)
-        return self.start("plugin", lambda job: make(job.progress), folder, plugin=name, phases=plugin.estimate(folder))
+        return self.start("plugin", lambda job: make(job.progress), folder, plugin=name, options=body,
+                          phases=plugin.estimate(folder))
 
     def stop(self):
         if self.job and self.job.state == "running":
@@ -251,7 +252,7 @@ class Dashboard:
         if job.state == "running":
             state.update(job.times())
         if job.kind == "plugin":
-            state.update(capture=job.folder.name, plugin=job.plugin)
+            state.update(capture=job.folder.name, plugin=job.plugin, options=job.options)
         if job.kind == "capture":
             state["capture"] = job.folder.name
             state["stages"] = {stage["mode"]: dict(done=len(stage["results"]), total=capture.total(stage))

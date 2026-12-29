@@ -43,6 +43,18 @@ class RequestError(Exception):
         self.details = details
 
 
+def full_speed():
+    """Keep Windows from slowing down a program that has no window in view, as it does to save power."""
+    if sys.platform == "win32":
+        import ctypes
+
+        kernel = ctypes.WinDLL("kernel32")
+        kernel.GetCurrentProcess.restype = ctypes.c_void_p
+        # ProcessPowerThrottling: version 1 of its structure, control the execution speed, do not throttle it.
+        state = (ctypes.c_uint32 * 3)(1, 1, 0)
+        kernel.SetProcessInformation(ctypes.c_void_p(kernel.GetCurrentProcess()), 4, state, ctypes.sizeof(state))
+
+
 def now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
